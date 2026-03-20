@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="utf-8" />
+  <title>六合彩分析面板（Excel 自動）</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.19.3/dist/xlsx.full.min.js"></script>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans CJK TC", "PingFang HK", "Microsoft JhengHei", sans-serif; margin: 24px; color:#222; }
+    h1,h2,h3{margin-top:24px}
+    table{border-collapse:collapse;width:100%;margin-top:12px}
+    th,td{border:1px solid #ddd;padding:6px 8px;text-align:center;font-size:14px}
+    th{background:#f5f5f5}
+    .btn{background:#0063B1;color:#fff;border:none;padding:6px 12px;border-radius:6px;cursor:pointer;margin-right:6px}
+    .btn.alt{background:#6f42c1}
+    .num-btn{display:inline-block;width:34px;margin:3px;padding:4px 0;text-align:center;border:1px solid #ccc;border-radius:6px;cursor:pointer;background:#fafafa}
+    .num-btn.active{background:#6f42c1;color:#fff;border-color:#6f42c1}
+    #pair-table tbody tr{cursor:pointer}
+    #pair-table tbody tr.active{background:#fff3cd}
+    #pair-table tbody tr.dim{opacity:.25}
+  </style>
+</head>
+<body>
+<h1>六合彩分析面板</h1>
+<p id="last-update">數據載入中…</p>
+<hr/>
+<h2>同期出現號碼對（Pair）</h2>
+<label>統計期數：
+<select id="pair-range">
+<option value="20">最近 20 期</option>
+<option value="50" selected>最近 50 期</option>
+<option value="100">最近 100 期</option>
+<option value="200">最近 200 期</option>
+</select></label>
+<button id="export-pairs" class="btn">匯出 Pair 排行（xlsx）</button>
+<div id="number-picker" style="margin-top:10px;"></div>
+<table id="pair-table"><thead><tr><th>排行</th><th>號碼對</th><th>同期出現次數</th></tr></thead><tbody></tbody></table>
+<h3 id="pair-detail-title" style="display:none;">號碼對出現期數 <button id="export-pair-detail" class="btn alt">匯出明細（xlsx）</button></h3>
+<table id="pair-detail" style="display:none;"><thead><tr><th>期數</th><th>開獎編號</th><th>正選號碼</th></tr></thead><tbody></tbody></table>
+<script>
+let allData=[],activePair=null,selectedNumber=null;
+function downloadXLSX(filename,sheets){const wb=XLSX.utils.book_new();sheets.forEach(s=>{const ws=XLSX.utils.aoa_to_sheet(s.data);XLSX.utils.book_append_sheet(wb,ws,s.name)});XLSX.writeFile(wb,filename)}
+function buildNumberPicker(){const box=document.getElementById('number-picker');for(let i=1;i<=49;i++){const b=document.createElement('span');b.className='num-btn';b.textContent=String(i).padStart(2,'0');b.onclick=()=>toggleNumber(i,b);box.appendChild(b)}}
+function toggleNumber(n,btn){const rows=document.querySelectorAll('#pair-table tbody tr');if(selectedNumber===n){selectedNumber=null;document.querySelectorAll('.num-btn').forEach(b=>b.classList.remove('active'));rows.forEach(r=>r.classList.remove('dim'));return}selectedNumber=n;document.querySelectorAll('.num-btn').forEach(b=>b.classList.remove('active'));btn.classList.add('active');const p=String(n).padStart(2,'0');rows.forEach(r=>{r.classList.toggle('dim',!r.children[1].textContent.includes(p))})}
+function combinations(a){const r=[];for(let i=0;i<a.length;i++)for(let j=i+1;j<a.length;j++)r.push([a[i],a[j]]);return r}
+function calcPairs(draws){const m={};draws.forEach(row=>{const n=row.slice(2,8).sort((a,b)=>a-b);combinations(n).forEach(([a,b])=>{const k=`${String(a).padStart(2,'0')}-${String(b).padStart(2,'0')}`;m[k]=(m[k]||0)+1})});return Object.entries(m).map(([pair,count])=>({pair,count})).sort((a,b)=>b.count-a.count)}
+function renderPairs(n){const tb=document.querySelector('#pair-table tbody');tb.innerHTML='';calcPairs(allData.slice(-n)).slice(0,30).forEach((p,i)=>{const tr=document.createElement('tr');tr.dataset.pair=p.pair;tr.innerHTML=`<td>${i+1}</td><td>${p.pair}</td><td>${p.count}</td>`;tr.onclick=()=>showPairDetail(p.pair);tb.appendChild(tr)})}
+function showPairDetail(k){if(activePair===k){activePair=null;document.getElementById('pair-detail').style.display='none';document.getElementById('pair-detail-title').style.display='none';document.querySelectorAll('#pair-table tr').forEach(t=>t.classList.remove('active'));return}activePair=k;const[a,b]=k.split('-').map(Number);const tb=document.querySelector('#pair-detail tbody');tb.innerHTML='';allData.forEach(r=>{const n=r.slice(2,8).sort((x,y)=>x-y);if(n.includes(a)&&n.includes(b))tb.innerHTML+=`<tr><td>${r[0]}</td><td>${r[1]}</td><td>${n.map(x=>String(x).padStart(2,'0')).join(' ')}</td></tr>`});document.getElementById('pair-detail-title').style.display='';document.getElementById('pair-detail').style.display='';document.getElementById('pair-detail-title').firstChild.textContent=`號碼對 ${k} 出現期數（${tb.children.length} 次）`;document.querySelectorAll('#pair-table tr').forEach(t=>t.classList.toggle('active',t.dataset.pair===k))}
+(async()=>{const buf=await(await fetch('marksix_latest_200.xlsx')).arrayBuffer();const wb=XLSX.read(buf,{type:'array'});const rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1});allData=rows.slice(1);const last=allData.at(-1);document.getElementById('last-update').textContent=`數據更新至：${last[0]}（第 ${last[1]} 期）`;buildNumberPicker();renderPairs(50);document.getElementById('pair-range').onchange=e=>renderPairs(Number(e.target.value));document.getElementById('export-pairs').onclick=()=>{const n=Number(document.getElementById('pair-range').value);const pairs=calcPairs(allData.slice(-n));downloadXLSX(`pairs_last_${n}.xlsx`,[{name:'Pairs',data:[['排名','號碼對','次數'],...pairs.map((p,i)=>[i+1,p.pair,p.count])]}])};document.getElementById('export-pair-detail').onclick=()=>{if(!activePair)return;const[a,b]=activePair.split('-').map(Number);const s=[['期數','開獎編號','正選號碼']];allData.forEach(r=>{const n=r.slice(2,8).sort((x,y)=>x-y);if(n.includes(a)&&n.includes(b))s.push([r[0],r[1],n.map(x=>String(x).padStart(2,'0')).join(' ')])});downloadXLSX(`pair_${activePair}.xlsx`,[{name:'Detail',data:s}])}})();
+</script>
+</body>
+</html>
